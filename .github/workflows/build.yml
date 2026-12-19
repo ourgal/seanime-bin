@@ -1,0 +1,78 @@
+name: Build seanime armv7
+
+on:
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve latest stable upstream release
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/5rahim/seanime/releases/latest --jq .tag_name)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Check out upstream source
+        uses: actions/checkout@v4
+        with:
+          repository: 5rahim/seanime
+          ref: ${{ steps.ver.outputs.tag }}
+          path: src
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Build embedded web assets
+        run: |
+          cd src/seanime-web
+          npm install
+          npm run build
+          npm run build:denshi
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.1'
+
+      - name: Build armv7 server
+        run: |
+          mkdir -p dist
+          cd src
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=7 go build -trimpath -o ../dist/seanime-server-linux-armv7 .
+          cd ..
+          tar -czf "dist/seanime-${{ steps.ver.outputs.version }}_Linux_armv7.tar.gz" -C dist seanime-server-linux-armv7
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: armv7
+          path: dist/*.tar.gz
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: armv7
+          path: dist
+
+      - name: Publish to fixed latest tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest stable" --generate-notes
+          gh release upload latest dist/*.tar.gz --clobber
