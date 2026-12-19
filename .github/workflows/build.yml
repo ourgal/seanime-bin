@@ -34,11 +34,12 @@ jobs:
           node-version: '22'
 
       - name: Build embedded web assets
+        working-directory: src/seanime-web
         run: |
-          cd src/seanime-web
           npm install
           npm run build
           npm run build:denshi
+          cp -r out ../web
 
       - name: Set up Go
         uses: actions/setup-go@v6
